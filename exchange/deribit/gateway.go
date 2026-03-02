@@ -2,9 +2,6 @@ package deribit
 
 import (
 	"context"
-	"crypto/hmac"
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"log/slog"
@@ -157,18 +154,14 @@ func (g *DeribitGateway) onConnect(c *wsconn.Conn) error {
 	timestamp := strconv.FormatInt(time.Now().UnixMilli(), 10)
 	nonce := timestamp // Simple nonce, could be more sophisticated
 
-	// Create signature: timestamp + "\n" + nonce + "\n" + ""
-	signature := g.createSignature(timestamp, nonce, "")
-
 	params := map[string]any{
-		"grant_type": "client_signature",
+		"grant_type": "client_credentials",
 		"client_id":  g.creds.ClientID,
-		"timestamp":  timestamp,
-		"signature":  signature,
-		"nonce":      nonce,
-		"data":       "",
+		"client_secret": g.creds.ClientSecret,
 	}
 
+
+	slog.Info("deribit: sending authentication request", "timestamp", timestamp, "nonce", nonce)
 	result, err := g.callRPC("public/auth", params)
 	if err != nil {
 		return fmt.Errorf("authentication failed: %w", err)
@@ -192,16 +185,6 @@ func (g *DeribitGateway) onConnect(c *wsconn.Conn) error {
 	return nil
 }
 
-// createSignature generates HMAC-SHA256 signature for Deribit authentication.
-func (g *DeribitGateway) createSignature(timestamp, nonce, data string) string {
-	// Message format: timestamp + "\n" + nonce + "\n" + data
-	message := timestamp + "\n" + nonce + "\n" + data
-
-	h := hmac.New(sha256.New, []byte(g.creds.ClientSecret))
-	h.Write([]byte(message))
-
-	return hex.EncodeToString(h.Sum(nil))
-}
 
 // refreshTokenLoop periodically refreshes the access token before it expires.
 func (g *DeribitGateway) refreshTokenLoop() {
@@ -241,18 +224,23 @@ func (g *DeribitGateway) handleMessage(raw []byte) {
 		return
 	}
 
+	slog.Debug("deribit: received message", "id", resp.ID, "method", resp.Method, "has_result", resp.Result != nil, "has_error", resp.Error != nil)
+
 	g.mu.Lock()
 	ch, ok := g.pending[resp.ID]
 	delete(g.pending, resp.ID)
 	g.mu.Unlock()
+
+	if !ok {
+		slog.Debug("deribit: no pending waiter for message", "id", resp.ID, "method", resp.Method)
+	}
 
 	if ok {
 		result := rpcResult{}
 		if resp.Error != nil {
 			result.Error = fmt.Errorf("rpc %d: %s", resp.Error.Code, resp.Error.Message)
 		} else {
-			// For responses, the result is in the response itself, not in Params
-			result.Result = resp.Params
+			result.Result = resp.Result
 		}
 		ch <- result
 	}
@@ -300,9 +288,6 @@ func (g *DeribitGateway) callRPC(method string, params any) (json.RawMessage, er
 // PlaceOrder implements the exchange.OrderPlacer interface.
 func (g *DeribitGateway) PlaceOrder(order *pb.Order) (pb.OrderStatus,error) {
 	// This is a placeholder to satisfy the interface
-	// Use Buy() or Sell() methods with OrderParams instead
-	slog.Warn("deribit: PlaceOrder() called without parameters - use Buy() or Sell() instead")
-
 	endpoint := "private/buy"
 	if order.Side == pb.Side_SELL {
 		endpoint = "private/sell"
@@ -310,8 +295,6 @@ func (g *DeribitGateway) PlaceOrder(order *pb.Order) (pb.OrderStatus,error) {
 	orderParams := OrderParams{
 		InstrumentName: order.Symbol,
 		Amount:         order.Quantity,
-		// Type:           "limit", // Default to limit, could be enhanced to support other types
-		// Price:          order.Price,
 	}
 
 	switch order.Type {
@@ -330,9 +313,11 @@ func (g *DeribitGateway) PlaceOrder(order *pb.Order) (pb.OrderStatus,error) {
 		return pb.OrderStatus_REJECTED, err
 	}
 	var resp OrderResponse
+	fmt.Printf("deribit: order response: %s\n", string(result))
 	if err := json.Unmarshal(result, &resp); err != nil {
 		return pb.OrderStatus_REJECTED, fmt.Errorf("failed to parse order response: %w", err)
 	}
+
 	orderStatus := pb.OrderStatus_PENDING
 	switch resp.Order.OrderState {
 	case "open":

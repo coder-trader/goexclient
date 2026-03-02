@@ -135,12 +135,14 @@ func (c *Conn) connect() error {
 	connCtx, connCancel := context.WithCancel(c.ctx)
 	defer connCancel()
 
-	// call OnConnect hook (re-auth, re-subscribe, etc.)
-	if c.opts.OnConnect != nil {
-		if err := c.opts.OnConnect(c); err != nil {
-			return fmt.Errorf("on-connect hook: %w", err)
-		}
-	}
+	readErr := make(chan error, 1)
+
+	// read loop — must start before OnConnect so responses can be received
+	c.wg.Add(1)
+	go func() {
+		defer c.wg.Done()
+		readErr <- c.readLoop(conn, connCtx)
+	}()
 
 	// write loop
 	c.wg.Add(1)
@@ -156,8 +158,15 @@ func (c *Conn) connect() error {
 		c.pingLoop(conn, connCtx)
 	}()
 
-	// read loop — blocks until conn drops or context cancelled
-	return c.readLoop(conn, connCtx)
+	// call OnConnect hook (re-auth, re-subscribe, etc.)
+	if c.opts.OnConnect != nil {
+		if err := c.opts.OnConnect(c); err != nil {
+			connCancel()
+			return fmt.Errorf("on-connect hook: %w", err)
+		}
+	}
+
+	return <-readErr
 }
 
 func (c *Conn) readLoop(conn *websocket.Conn, ctx context.Context) error {
