@@ -1,0 +1,169 @@
+syntax = "proto3";
+
+package trading;
+
+option go_package = "github.com/coder-trader/goexclient/gen/go/tradingpb";
+// ============================================================================
+// Enums
+// ============================================================================
+
+enum Side {
+  BUY = 0;
+  SELL = 1;
+}
+
+enum MarketDataType {
+  ORDERBOOK = 0;
+  TRADE = 1;
+  TICKER = 2;
+}
+
+enum OrderType {
+  LIMIT = 0;
+  MARKET = 1;
+  STOP_LOSS = 2;
+  STOP_LIMIT = 3;
+  CANCEL = 4;
+  MODIFY = 5;
+  CANCEL_ALL = 6;
+}
+
+enum OrderStatus {
+  PENDING = 0;
+  SUBMITTED = 1;
+  PARTIAL_FILLED = 2;
+  FILLED = 3;
+  CANCELLED = 4;
+  REJECTED = 5;
+}
+
+enum Exchange {
+  BINANCE = 0;
+  COINBASE = 1;
+  KRAKEN = 2;
+  BITFINEX = 3;
+  HUOBI = 4;
+  OKEX = 5;
+  BTCMARKETS = 6;
+  BITSTAMP = 7;
+  GEMINI = 8;
+  POLONIEX = 9;
+  BITTREX = 10;
+  KUCOIN = 11;
+  GATEIO = 12;
+  BYBIT = 13;
+  FTX = 14;
+  DERIBIT = 15;
+  BITMEX = 16;
+  MEXC = 17;
+}
+
+// ============================================================================
+// Order Messages
+// ============================================================================
+
+message Order {
+  string order_id = 1;
+  string client_order_id = 2;
+  Exchange exchange = 3;
+  string symbol = 4;
+  Side side = 5;
+  OrderType type = 6;
+  double price = 7;
+  double quantity = 8;
+  OrderStatus status = 9;
+  int64 timestamp = 10;
+  double filled_quantity = 11;
+}
+
+message OrderUpdate {
+  string order_id = 1;
+  OrderStatus status = 2;
+  double filled_quantity = 3;
+  double remaining_quantity = 4;
+  int64 timestamp = 5;
+}
+
+// ============================================================================
+// Position Messages
+// ============================================================================
+
+message Position {
+  string account_id = 1;
+  string symbol = 2;
+  double quantity = 3;
+  double entry_price = 4;
+  double unrealized_pnl = 5;
+  double realized_pnl = 6;
+  int64 timestamp = 7;
+  double avg_price = 8;
+}
+
+// ============================================================================
+// Market Data Messages
+// ============================================================================
+
+message MarketData {
+  Exchange exchange = 1;
+  string symbol = 2;
+  MarketDataType type = 3;
+  int64 timestamp = 4;
+  oneof data {
+    OrderBookUpdate orderbook = 5;
+    Trade trade = 6;
+    Ticker ticker = 7;
+    Candle candle = 8;
+  }
+}
+
+message OrderBookUpdate {
+  repeated Level bids = 1;
+  repeated Level asks = 2;
+  bool is_snapshot = 3;
+}
+
+message Level {
+  double price = 1;
+  double quantity = 2;
+}
+
+message Trade {
+  string id = 1;
+  double price = 2;
+  double quantity = 3;
+  Side side = 4;
+  int64 timestamp = 5;
+}
+
+message Ticker {
+  double last_price = 1;
+  double volume_24h = 2;
+  double high_24h = 3;
+  double low_24h = 4;
+}
+
+message Candle {
+  int64 open_time = 1;
+  double open = 2;
+  double high = 3;
+  double low = 4;
+  double close = 5;
+  double volume = 6;
+  int64 close_time = 7;
+}
+
+// ============================================================================
+// Aggregated Orderbook Messages
+// ============================================================================
+
+message AggregatedOrderBook {
+  string symbol = 1;
+  repeated AggregatedLevel bids = 2;
+  repeated AggregatedLevel asks = 3;
+  int64 timestamp = 4;
+}
+
+message AggregatedLevel {
+  double price = 1;
+  map<string, double> exchange_quantities = 2; // exchange -> quantity
+}

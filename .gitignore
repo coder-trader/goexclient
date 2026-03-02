@@ -1,0 +1,29 @@
+# Environment / secrets
+.env
+.env.local
+.env.*.local
+credentials.json
+secrets.yaml
+
+# Go build artifacts
+*.exe
+*.test
+*.out
+/bin/
+
+# IDE / editor
+.idea/
+.vscode/
+*.swp
+*.swo
+
+# OS
+.DS_Store
+Thumbs.db
+
+
+# logs
+logs/
+
+# gen files
+gen/
