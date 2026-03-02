@@ -302,35 +302,49 @@ func (g *DeribitGateway) PlaceOrder(order *pb.Order) (pb.OrderStatus,error) {
 	// This is a placeholder to satisfy the interface
 	// Use Buy() or Sell() methods with OrderParams instead
 	slog.Warn("deribit: PlaceOrder() called without parameters - use Buy() or Sell() instead")
-	return pb.OrderStatus_PENDING, fmt.Errorf("PlaceOrder not implemented - use Buy() or Sell() with OrderParams")
-}
 
-// Buy places a buy order on Deribit.
-func (g *DeribitGateway) Buy(params OrderParams) (*OrderResponse, error) {
-	result, err := g.callRPC("private/buy", params)
+	endpoint := "private/buy"
+	if order.Side == pb.Side_SELL {
+		endpoint = "private/sell"
+	}
+	orderParams := OrderParams{
+		InstrumentName: order.Symbol,
+		Amount:         order.Quantity,
+		// Type:           "limit", // Default to limit, could be enhanced to support other types
+		// Price:          order.Price,
+	}
+
+	switch order.Type {
+	case pb.OrderType_LIMIT:
+		orderParams.Type = "limit"
+		orderParams.Price = order.Price
+	case pb.OrderType_MARKET:
+		orderParams.Type = "market"
+	default:
+		slog.Warn("deribit: unsupported order type", "type", order.Type)
+	}
+
+	result, err := g.callRPC(endpoint, orderParams)
 	if err != nil {
-		return nil, fmt.Errorf("buy order failed: %w", err)
+		slog.Warn("deribit: order placement failed", "err", err)
+		return pb.OrderStatus_REJECTED, err
 	}
-
-	var orderResp OrderResponse
-	if err := json.Unmarshal(result, &orderResp); err != nil {
-		return nil, fmt.Errorf("failed to parse order response: %w", err)
+	var resp OrderResponse
+	if err := json.Unmarshal(result, &resp); err != nil {
+		return pb.OrderStatus_REJECTED, fmt.Errorf("failed to parse order response: %w", err)
 	}
-
-	return &orderResp, nil
-}
-
-// Sell places a sell order on Deribit.
-func (g *DeribitGateway) Sell(params OrderParams) (*OrderResponse, error) {
-	result, err := g.callRPC("private/sell", params)
-	if err != nil {
-		return nil, fmt.Errorf("sell order failed: %w", err)
+	orderStatus := pb.OrderStatus_PENDING
+	switch resp.Order.OrderState {
+	case "open":
+		orderStatus = pb.OrderStatus_PENDING
+	case "filled":
+		orderStatus = pb.OrderStatus_FILLED
+	case "rejected":
+		orderStatus = pb.OrderStatus_REJECTED
+	case "cancelled":
+		orderStatus = pb.OrderStatus_CANCELLED
+	default:
+		slog.Warn("deribit: unknown order state", "state", resp.Order.OrderState)
 	}
-
-	var orderResp OrderResponse
-	if err := json.Unmarshal(result, &orderResp); err != nil {
-		return nil, fmt.Errorf("failed to parse order response: %w", err)
-	}
-
-	return &orderResp, nil
+	return orderStatus, nil
 }
